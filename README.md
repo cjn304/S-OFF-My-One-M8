@@ -17,9 +17,9 @@ followed by writing the flag byte.
 
 ## Requirements
 
-* Backup data and [Unlock bootloader](http://www.htcdev.com/bootloader/). Then root
-  or flash a firmware that ships root. Temporary root like
-  Sunshine without unlocking BL works too, once S-OFF the BL is yours.
+* Backup data and [Unlock bootloader](http://www.htcdev.com/bootloader/). Then
+  root or flash a firmware that ships root. Temporary root like Sunshine without
+  unlocking BL works too, once S-OFF the BL is yours.
 * A cross toolchain and a host that can run kbuild: Linux, or MSYS2/Git Bash
   (see [Windows toolchain](#windows-toolchain)).
 
@@ -31,8 +31,8 @@ The commands below assume `adb shell` is root: a userdebug or eng ROM, where
 `adb root` works, or a rooted stock ROM, where every `adb shell ...` becomes
 `adb shell 'su -c "..."'`. The quoting matters - the redirection has to sit
 inside the su command, or the non-root shell performs it first and fails with
-`Permission denied`. Every `stool.sh` command and `prepare.sh` finds root on
-its own (Magisk `su`, adb root, or a userdebug build). For details on `prepare.sh`
+`Permission denied`. Every `stool.sh` command and `prepare.sh` finds root on its
+own (Magisk `su`, adb root, or a userdebug build). For details on `prepare.sh`
 and `build.sh`, see [Building](#building). For details on `stool.sh`, see
 [Commands and expected output](#commands-and-expected-output).
 
@@ -85,14 +85,14 @@ section is refused before anything is written - see
 [section 4](#4-parameter-offsets) to add one.
 
 `set tamper_flag` takes any decimal 0..255, standard values are `0` and `4`.
-That u32 (four bytes, only the lowest non-zero) is the only input to hboot's `Software status:` line: `00` prints
-`*** Software status: Official ***`, otherwise prints
-`*** Software status: Modified ***`. The bootloader can read the same byte
-back: `fastboot oem get_tamper_flag` answers `Tamper_Flag: 0x0`. It is not in
-`getvar all`, only in the `oem ?` list.
+That u32 (four bytes, only the lowest non-zero) is the only input to hboot's
+`Software status:` line: `00` prints `*** Software status: Official ***`,
+otherwise prints `*** Software status: Modified ***`. The bootloader can read
+the same byte back: `fastboot oem get_tamper_flag` answers `Tamper_Flag: 0x0`.
+It is not in `getvar all`, only in the `oem ?` list.
 
-`set secure_flag` is the write from the last stage of `soff`, on its own: `00` or
-`03` at `0x8400`, then a read-back - no power cycle and no reboot. `00` while
+`set secure_flag` is the write from the last stage of `soff`, on its own: `00`
+or `03` at `0x8400`, then a read-back - no power cycle and no reboot. `00` while
 S-ON is refused unless `mmc_cmd wp` reports no write protection, which is the
 old-hboot case in [Porting](#5-porting); there it is the plain write that sets
 the flag. On an S-OFF phone it is also what puts `00` back after restoring a
@@ -128,19 +128,19 @@ tamper flag 0           pg2fs @ 0x511804
 
 `target` is the `targets.conf` section that matched - the section name is what
 `fastboot getvar product` prints, `m8_ul` on this phone - and it is the first
-thing to look at: `unknown - no targets.conf section matches` means the table has no
-entry for this layout, and the `observed:` line under it is what to paste into a
-new section ([section 4](#4-parameter-offsets)). The `hboot:` line below it is
-the bootloader build the phone actually reports. `soff` wants
-`Security: ON`; on an already S-OFF phone it prints `already S-OFF` and
-returns. `Security: unknown (no root ...)` means `su` does not work yet, and
-nothing below will either. `Software status` is the same line the bootloader
-prints, derived from `tamper_flag` as described above. `modules: enabled` is
+thing to look at: `unknown - no targets.conf section matches` means the table
+has no entry for this layout, and the `observed:` line under it is what to paste
+into a new section ([section 4](#4-parameter-offsets)). The `hboot:` line below
+it is the bootloader build the phone actually reports. `soff` wants
+`Security: ON`; on an already S-OFF phone it prints `already S-OFF` and returns.
+`Security: unknown (no root ...)` means `su` does not work yet, and nothing
+below will either. `Software status` is the same line the bootloader prints,
+derived from `tamper_flag` as described above. `modules: enabled` is
 `modules_disabled=0` spelled as the capability it grants. The kernel has to be
 able to load modules: `insmod` is refused when it is `disabled` - LineageOS 17.1
 for the M8, for example. `selinux: Enforcing` is not fatal
-- `soff` warns and carries on, and whether the module loads depends on the domain
-`su` lands in. If it is denied, `setenforce 0` for this boot and rerun.
+- `soff` warns and carries on, and whether the module loads depends on the
+  domain `su` lands in. If it is denied, `setenforce 0` for this boot and rerun.
 
 ### `backup`
 
@@ -356,10 +356,11 @@ callers: two set mode `9` or `0x0F` and read `boot`, four set mode `3` and read
 `recovery`.  Either failure executes the same `bl 0x18B64`; two of the recovery
 entries are fastboot command handlers that answer `OKAY` first.
 
-The instruction right before it is the image signature check at `0x147D4`: a zero
-return boots straight on, a non-zero return enters the function, paints the six
-lines, flushes the screen and then carries on booting.  The 4.18 `3aa067db` build
-has the same shape - function `0x18258`, call site `0x142AE`, check at `0x14298`.
+The instruction right before it is the image signature check at `0x147D4`: a
+zero return boots straight on, a non-zero return enters the function, paints the
+six lines, flushes the screen and then carries on booting.  The 4.18 `3aa067db`
+build has the same shape - function `0x18258`, call site `0x142AE`, check at
+`0x14298`.
 
 `nowarn` finds the six lines by content, not by a hard-coded offset.  It
 dumps the whole 4 MB `hboot` partition, searches for the six strings, blanks
@@ -378,24 +379,24 @@ Two things to know before running it:
   strings first and refuses if they were blanked.
 - These six strings are **not** unreferenced.  The draw function loads their
   addresses with a 16-bit `ldr rX, [pc, #imm]` plus `add rX, pc`: a small
-  offset, then the current PC added.  That is why searching for a 32-bit absolute
-  address such as `0x0F58xxxx` finds nothing, though the draw function does exist
-  (addresses above).
-  Blanking the strings is still the smallest edit, because only one place draws
-  them and the edit changes the text, not the control flow.
+  offset, then the current PC added.  That is why searching for a 32-bit
+  absolute address such as `0x0F58xxxx` finds nothing, though the draw function
+  does exist (addresses above). Blanking the strings is still the smallest edit,
+  because only one place draws them and the edit changes the text, not the
+  control flow.
 
 ### `splash`
 
 `splash` converts a PNG into what the `sp1` partition actually holds:
 little-endian RGB565 at the size `targets.conf` gives for the model - 1080x1920
 on the M8, 4,147,200 bytes.  Only that first frame is written; the rest of the
-partition is left as it was.  For a model with a different panel, add its section
-to `targets.conf` with `screen` set
-to the native resolution; `splash photo.png` then picks it up.  `--size=WxH` is
-only a temporary override for when you do not want to touch the config.  The
-frame size is checked against the partition size before anything is written: the
-M8's `sp1` is 5,242,880 bytes, 1080x1920 fits at 4,147,200, and 1440x2560 at
-7,372,800 is refused, so that size only suits models with a larger partition.
+partition is left as it was.  For a model with a different panel, add its
+section to `targets.conf` with `screen` set to the native resolution;
+`splash photo.png` then picks it up.  `--size=WxH` is only a temporary override
+for when you do not want to touch the config.  The frame size is checked against
+the partition size before anything is written: the M8's `sp1` is 5,242,880
+bytes, 1080x1920 fits at 4,147,200, and 1440x2560 at 7,372,800 is refused, so
+that size only suits models with a larger partition.
 
 The conversion is done by `scripts/png2rgb565.py`, pure standard
 library on purpose (a bare Windows box has no ffmpeg, no PIL, no ImageMagick).
@@ -480,8 +481,8 @@ prints `found large-zip header` before sending. The 4.18 hboot only understands
 plain zips, resets the USB endpoint when it meets the chunked structure, and the
 host sees `Too many links`.
 
-The way through is to flash a base firmware first (
-`DevEdition_6.12.1540.4_+StockRecovery+boot.img_0p6bimg.zip`, about 53 MB,
+The way through is to flash a base firmware first
+(`DevEdition_6.12.1540.4_+StockRecovery+boot.img_0p6bimg.zip`, about 53 MB,
 holding hboot). Switch the hboot to `76df2b54`.
 
 `fastboot flash hboot hboot_signedbyaa.img` is refused with
@@ -561,8 +562,8 @@ next:
   adb push kmod/pwrsq_diag.ko //data/local/tmp/ && adb shell 'su -c "insmod /data/local/tmp/pwrsq_diag.ko; dmesg | grep pwrsq"'
 ```
 
-Apart from `previous .config kept as ...` (a note that the old config was saved),
-steps 5 and 6 print nothing when they work.
+Apart from `previous .config kept as ...` (a note that the old config was
+saved), steps 5 and 6 print nothing when they work.
 
 Things that are easy to get wrong:
 
@@ -572,15 +573,16 @@ Things that are easy to get wrong:
   `/proc/config.gz`). Step 2 unpacks the gzip stream behind the `IKCFG_ST`
   marker.
 - Do not use the RUU's `boot_signed.img`: it carries a 256-byte signature header
-  in front, so the boot header is read from the wrong offset. A partition dump is
-  what you want.
+  in front, so the boot header is read from the wrong offset. A partition dump
+  is what you want.
 - In a zImage the compressed body is preceded by a self-decompressing stub, so
-  gzip is not at offset 0. `extract_config.py` walks the magic instead, and names
-  lz4/lzo/lzma when it finds one of those.
+  gzip is not at offset 0. `extract_config.py` walks the magic instead, and
+  names lz4/lzo/lzma when it finds one of those.
 - `CONFIG_LOCALVERSION` is derived from `uname -r`: everything from the first
-  dash onwards goes in, and `LOCALVERSION_AUTO` is turned off - a patched tree would otherwise pick
-  up a `-dirty` suffix. It is not a load condition (next subsection), only a way
-  to make the string inside the `.ko` match the phone when you read it.
+  dash onwards goes in, and `LOCALVERSION_AUTO` is turned off - a patched tree
+  would otherwise pick up a `-dirty` suffix. It is not a load condition (next
+  subsection), only a way to make the string inside the `.ko` match the phone
+  when you read it.
 - When the tree is already configured and you only want the numbers in `addr.h`
   refreshed, `scripts/gen_addr.sh` on its own is enough - it is step 3.  The crc
   changes with the build
@@ -588,8 +590,8 @@ Things that are easy to get wrong:
   `cat kmod/addr.h`: all five addresses must be non-zero, and the `Kernel:` line
   must be the build the phone runs now (`adb shell cat /proc/version`).
 - A `symbol '...' unavailable` means `kptr_restrict` was not zeroed - the script
-  tries both ways first (plain write, then `su -c`) and leaves it to `gen_addr.sh`
-  when neither works.
+  tries both ways first (plain write, then `su -c`) and leaves it to
+  `gen_addr.sh` when neither works.
 - Run it while the phone boots normally. If boot was flashed after the last
   boot, the config you get and the symbols you read belong to different kernels.
 
@@ -618,8 +620,8 @@ stands in for "build it, then watch `insmod` refuse", and saves the twenty
 minutes.
 
 The struct-offset row has no direct signal, only the `(NEW)` count from step 5:
-zero means the two symbol tables agree, so the structs probably do too; a wall of
-them means the tree is far off.
+zero means the two symbol tables agree, so the structs probably do too; a wall
+of them means the tree is far off.
 
 `addr.h` is in `.gitignore` because it should never travel between devices.
 `A_MODULE_LAYOUT_CRC` comes out of `__versions` of a stock module
@@ -627,8 +629,8 @@ them means the tree is far off.
 `module_layout` when that kernel was built, which cannot be guessed.
 
 The real acceptance test needs a built module; it is at the end of
-[3. Build](#3-build). Only `name=8941_l20` counts as a pass - and that is also the
-last cheap check before the power cycle.
+[3. Build](#3-build). Only `name=8941_l20` counts as a pass - and that is also
+the last cheap check before the power cycle.
 
 If it fails, change the tree - do not push it. `oldconfig` fills the gaps with
 defaults, and the structs it compiles can be missing fields. That failure is
@@ -641,8 +643,8 @@ stop the load, but it means `CONFIG_LOCALVERSION` never made it into the config.
 ### 3. Build
 
 `build.sh` reads `kmod/addr.h` and `kmod/board.h`, both written by step 3 of the
-previous section; without them the script stops. It does not read a partition, and it does not talk to the
-phone.
+previous section; without them the script stops. It does not read a partition,
+and it does not talk to the phone.
 
 ```sh
 scripts/build.sh /path/to/kernel-tree
@@ -659,13 +661,13 @@ pwrsq_on: (no undefined symbols), __versions 64 bytes, 1 entry
 vermagic: 3.4.0-perf-g708019f SMP preempt mod_unload modversions ARMv7
 ```
 
-- **undefined symbols**: the modules import nothing, so every symbol listed there
-  makes the kernel demand a version crc, and the load fails with
+- **undefined symbols**: the modules import nothing, so every symbol listed
+  there makes the kernel demand a version crc, and the load fails with
   `no symbol version for <sym>` or `disagrees about version of symbol <sym>`.
 - **`__versions`**: exactly one `module_layout` entry, 64 bytes in all (that is
   `struct modversion_info` on a 32-bit kernel). An empty section still links and
-  only fails on the phone - when it does, check that `pwrsq_impl.h` still carries
-  `section("__versions"), used`.
+  only fails on the phone - when it does, check that `pwrsq_impl.h` still
+  carries `section("__versions"), used`.
 - **vermagic**: the string is compared with the kernel recorded in `addr.h`; a
   mismatch means the `.ko` came from another build, or the tree is still not the
   one the phone runs.
@@ -682,11 +684,10 @@ either, it is a static ARM binary:
 make -C tools CROSS=arm-none-linux-gnueabihf-
 ```
 
-`soff` puts it in `/dev` (devtmpfs) and runs it as root - `adb push` cannot write
-there, so it lands in `/data/local/tmp` first and root copies it across while
-the eMMC is still up. Without it `soff` stops
-before touching the phone: the write-protection check is the only thing that
-proves the power cycle worked.
+`soff` puts it in `/dev` (devtmpfs) and runs it as root - `adb push` cannot
+write there, so it lands in `/data/local/tmp` first and root copies it across
+while the eMMC is still up. Without it `soff` stops before touching the phone:
+the write-protection check is the only thing that proves the power cycle worked.
 
 #### Acceptance: the diagnostic module
 
@@ -698,10 +699,10 @@ adb shell 'su -c "dmesg -c >/dev/null; insmod /data/local/tmp/pwrsq_diag.ko; sle
 adb shell 'su -c "rmmod pwrsq_diag"'
 ```
 
-Only `name=8941_l20` counts as a pass. That one call exercises all five addresses
-plus `r->rdev`, `rdev->desc->ops`, `consumer_list`, `d->kobj.name`, `drvdata` and
-`sh->mmc`. If SELinux denies the load, `setenforce 0` for this boot and retry -
-this is also the last cheap check before the power cycle.
+Only `name=8941_l20` counts as a pass. That one call exercises all five
+addresses plus `r->rdev`, `rdev->desc->ops`, `consumer_list`, `d->kobj.name`,
+`drvdata` and `sh->mmc`. If SELinux denies the load, `setenforce 0` for this
+boot and retry - this is also the last cheap check before the power cycle.
 
 ### 4. Parameter offsets
 
@@ -724,12 +725,12 @@ error: no section in targets.conf matches this device.
 Paste the part after `observed:` - starting at `hboot:8192` - as `layout =` in a
 new `[name]` section. The offsets are a separate question.
 
-**hboot is where the offsets come from.** None of these numbers is a guess: hboot
-reads every one of them - pg1fs for the Security state, those four magic bytes for
-LOCKED/UNLOCKED, the tamper byte for which `Software status` line to draw,
-`board_info` and `mfg` for `getinfo`, `sp1` for the first screen. So on a new model
-the way to get them is to disassemble that phone's `hboot` (`aboot`) and read what
-it reads:
+**hboot is where the offsets come from.** None of these numbers is a guess:
+hboot reads every one of them - pg1fs for the Security state, those four magic
+bytes for LOCKED/UNLOCKED, the tamper byte for which `Software status` line to
+draw, `board_info` and `mfg` for `getinfo`, `sp1` for the first screen. So on a
+new model the way to get them is to disassemble that phone's `hboot` (`aboot`)
+and read what it reads:
 
 ```sh
 scripts/stool.sh backup hboot          # or take aboot out of the matching RUU
@@ -753,20 +754,21 @@ symbols, but the anchor strings and the immediates are present:
 | first screen | `splash` | `sp1` p12 | 0, W x H x 2 bytes | no string - the code that draws it |
 
 Every string in that column is present in the M8 hboot image today (`strings -a`
-finds them). Another model will word them differently; when an anchor is missing,
-look for the new string with the same meaning rather than assuming the old one.
-Note what is and is not verified here: the anchors were checked against the
-images, while following an xref from an anchor down to an offset was not done for
-any new model - [5. Porting](#5-porting) is marked untested for that reason.
+finds them). Another model will word them differently; when an anchor is
+missing, look for the new string with the same meaning rather than assuming the
+old one. Note what is and is not verified here: the anchors were checked against
+the images, while following an xref from an anchor down to an offset was not
+done for any new model - [5. Porting](#5-porting) is marked untested for that
+reason.
 
 **Without a disassembler there are two read-only shortcuts, and both have a
 boundary** - they narrow the search or cross-check a result, they cannot replace
 reading the code.
 
-Search works only for unique strings. Dump the small partitions of the model first
-(`backup` needs only the partition name - the name and the size both come from the
-device, images land in `backup/`, each checked against the length the phone
-reports):
+Search works only for unique strings. Dump the small partitions of the model
+first (`backup` needs only the partition name - the name and the size both come
+from the device, images land in `backup/`, each checked against the length the
+phone reports):
 
 ```sh
 for p in board_info mfg pg1fs pg2fs hboot sp1; do
@@ -788,10 +790,10 @@ Run those against the M8 images and you land on exactly the offsets in
 A four-byte number does not search: `tamper_flag` is only 0 or 4, and a 23 MB
 partition holds thousands of `04000000`.
 
-**A write probe belongs after writes start landing, not at the start.** On a phone
-booted normally into S-ON the bootloader protects the firmware partitions at the
-eMMC level, and `pg1fs` answers `card status 0x400d00`: `dd` reports success,
-nothing reaches the flash, and the read-back cannot match (section 1 of
+**A write probe belongs after writes start landing, not at the start.** On a
+phone booted normally into S-ON the bootloader protects the firmware partitions
+at the eMMC level, and `pg1fs` answers `card status 0x400d00`: `dd` reports
+success, nothing reaches the flash, and the read-back cannot match (section 1 of
 [How it works](#how-it-works)). Once writes land - the three cases are listed
 under `write` in [Commands and expected output](#commands-and-expected-output) -
 `stool.sh write` is how a candidate gets written once and read back: the last
@@ -821,8 +823,8 @@ re-flashed with the Dev firmware, which is why both builds appear above.
 Two things have to match when moving to another device, and they fail
 independently: the kernel side (struct layouts, symbol addresses) and the model
 side (rail name, device name, offsets, partition names). The regulator name and
-MMC platform device are `vreg` and `mmc_dev` in `targets.conf`; `prepare.sh` copies
-them into `kmod/board.h`, which the module is built against.
+MMC platform device are `vreg` and `mmc_dev` in `targets.conf`; `prepare.sh`
+copies them into `kmod/board.h`, which the module is built against.
 
 Porting falls into four cases, A to D, ordered by how much has to be redone.
 None of them was tested here.
@@ -844,15 +846,14 @@ adb push tools/mmc_cmd //data/local/tmp/
 adb shell 'su -c "chmod 755 /data/local/tmp/mmc_cmd; /data/local/tmp/mmc_cmd wp"'
 ```
 
-All zeroes mean hboot never armed it. A plain write is enough then, with
-neither the module nor the power cycle: derive
-the partition, the offset and the record shape as in
-[section 4](#4-parameter-offsets), put them in a `targets.conf` section, and
-`stool.sh set secure_flag 0` is that write - it probes the bitmap first and refuses
-only if protection is really armed. One caveat there: the four bytes after
-`03 00 00 00` read `HTCU` only while the bootloader is unlocked, so a dump from
-a locked phone shows `00000000` and the pair is not a reliable anchor. Confirm
-the candidate with `readsecureflag`.
+All zeroes mean hboot never armed it. A plain write is enough then, with neither
+the module nor the power cycle: derive the partition, the offset and the record
+shape as in [section 4](#4-parameter-offsets), put them in a `targets.conf`
+section, and `stool.sh set secure_flag 0` is that write - it probes the bitmap
+first and refuses only if protection is really armed. One caveat there: the four
+bytes after `03 00 00 00` read `HTCU` only while the bootloader is unlocked, so
+a dump from a locked phone shows `00000000` and the pair is not a reliable
+anchor. Confirm the candidate with `readsecureflag`.
 
 **B. Same generation:** e.g. other M8 variants (dual-SIM, Sprint, Verizon),
 One E8, Butterfly 2, One mini 2 - all off the same HTC 3.4 tree. The mechanism,
@@ -883,10 +884,10 @@ re-checking:
   0x8400, `03 00 00 00` in the first four on an S-ON device. The four after it
   are the bootloader lock magic, `HTCU` only while the bootloader is unlocked.
   Check those eight bytes before writing anything.
-* On the kernel side there is one job: re-run `scripts/prepare.sh`, which rewrites
-  `addr.h` (five addresses plus the crc) and compares `vermagic` again.  Run
-  `scripts/gen_addr.sh` on its own only when the tree is already configured and
-  you just want the numbers refreshed - it is step 3 of prepare.
+* On the kernel side there is one job: re-run `scripts/prepare.sh`, which
+  rewrites `addr.h` (five addresses plus the crc) and compares `vermagic` again.
+  Run `scripts/gen_addr.sh` on its own only when the tree is already configured
+  and you just want the numbers refreshed - it is step 3 of prepare.
 
 **C. Driver layer must be redone:** e.g. One M9 (msm8994), One M8s (msm8939),
 Desire 816 / 610 (msm8928 / msm8926) - all on a different driver layer. The idea
@@ -960,8 +961,8 @@ Four things bite on Windows:
 ### 2016 kernel workarounds
 
 A 2016 kernel built with a modern toolchain on MSYS2 hits five things. All of
-them are in `kernel-patches/`. When step 5 or 6 of `prepare.sh` or a build fails,
-look here first.
+them are in `kernel-patches/`. When step 5 or 6 of `prepare.sh` or a build
+fails, look here first.
 
 | symptom | fix |
 |---|---|
@@ -985,15 +986,15 @@ The wrapper is only used because the top Makefile sets
 the command line overrides it. On Linux with an old toolchain none of this is
 needed — the fixdep patch is still harmless.
 
-Toolchain actually used for the build: Git Bash, GNU Make 4.4.1 from MSYS2, Python
-3.13, adb 1.0.41, `arm-none-linux-gnueabihf-gcc` 13.3.1 (MinGW host build).
-`scripts/prepare.sh` ran end to end on this phone (all six steps); it wrote both
-`kmod/addr.h` and `kernel/.config`.
+Toolchain actually used for the build: Git Bash, GNU Make 4.4.1 from MSYS2,
+Python 3.13, adb 1.0.41, `arm-none-linux-gnueabihf-gcc` 13.3.1 (MinGW host
+build). `scripts/prepare.sh` ran end to end on this phone (all six steps); it
+wrote both `kmod/addr.h` and `kernel/.config`.
 
-Disassembly is not part of that chain and no script here depends on it: the Ghidra
-/ IDA step in [4. Parameter offsets](#4-parameter-offsets) is for reading hboot when
-porting. The anchors in that table were confirmed with `strings` and `od` against
-the images, straight from the command line.
+Disassembly is not part of that chain and no script here depends on it: the
+Ghidra / IDA step in [4. Parameter offsets](#4-parameter-offsets) is for reading
+hboot when porting. The anchors in that table were confirmed with `strings` and
+`od` against the images, straight from the command line.
 
 ---
 
@@ -1044,10 +1045,10 @@ decides how big a group is. `mmc_cmd extcsd` reads the fields that settle it:
   32 groups    256 MiB of 14910 MiB (1.7%)
 ```
 
-8 MiB per group and CMD31 reports 32 of them, so this bitmap can describe at most
-the first 256 MiB. Measured on an S-ON M8, that bitmap is **not** what the eMMC
-obeys: it says 31 of the 32 groups are protected, yet a byte written at 120 MiB
-lands and one written at 315 MiB comes back `card status 0x400d00` and never
+8 MiB per group and CMD31 reports 32 of them, so this bitmap can describe at
+most the first 256 MiB. Measured on an S-ON M8, that bitmap is **not** what the
+eMMC obeys: it says 31 of the 32 groups are protected, yet a byte written at 120
+MiB lands and one written at 315 MiB comes back `card status 0x400d00` and never
 reaches the eMMC. `WP_GRP_ENABLE = 0` says the same thing from the other side:
 the group mechanism is off, hboot protects ranges, and `mmc_cmd wp` is only good
 as an all-or-nothing check.
@@ -1240,7 +1241,8 @@ $ fastboot oem readsecureflag
 (bootloader) security: off
 ```
 
-Two cold boots later both `readsecureflag` and `/dev/mmc_cmd wp` still report zero.
+Two cold boots later both `readsecureflag` and `/dev/mmc_cmd wp` still report
+zero.
 
 **Integrity of the rest of the partition.** `md5` of `pg1fs[0x0000..0x1000]`
 before and after:
