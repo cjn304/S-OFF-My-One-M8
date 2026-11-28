@@ -21,9 +21,7 @@ followed by writing the flag byte.
   or flash a firmware that ships root. Temporary root like
   Sunshine without unlocking BL works too, once S-OFF the BL is yours.
 * A cross toolchain and a host that can run kbuild: Linux, or MSYS2/Git Bash
-  (see [Windows toolchain](#windows-toolchain)). `adb` and `python3` have to be
-  on `PATH` too - the scripts drive the phone through adb, and use python for
-  hex conversion, md5 and the PNG converter.
+  (see [Windows toolchain](#windows-toolchain)).
 
 ---
 
@@ -102,16 +100,6 @@ device reports in `/sys/class/block/*/uevent`. A phone whose layout has no
 section is refused before anything is written - see
 [section 4](#4-parameter-offsets) to add one.
 
-Nothing is backed up automatically:
-`backup` writes `backup/<serial>-<timestamp>.{txt,img}` - four whole partitions
-plus a txt that reproduces `status` and ends with one restore command per image
-- and `restore` writes those images
-back, `0x8400` among them. The flag inside the image wins, so restoring a set
-taken while S-ON puts the phone back to S-ON. The only dumps taken without
-asking are the ones `nowarn` and `splash` make of the single partition they
-are about to overwrite; that dump is their undo path, nothing else.  (`son`
-dumps `hboot` once to look for the six lines and deletes it again.)
-
 `set tamper_flag` takes any decimal 0..255, standard values are `0` and `4`.
 That u32 (four bytes, only the lowest non-zero) is the only input to hboot's `Software status:` line: `00` prints
 `*** Software status: Official ***`, otherwise prints
@@ -132,22 +120,6 @@ hboot compares at boot, so once the device is S-OFF no htcdev-issued unlock
 code is needed. `fastboot oem lock` is not used either — it only produces
 `RELOCKED`, and hboot 3.19 has no `oem unlock` command at all
 (`[ERR] Command error`).
-
-What a M8's backup holds:
-
-| file | content | size |
-|---|---|---|
-| `<serial>-<timestamp>.txt` | what `status` prints, plus a restore command per image | ~1 KB |
-| `<serial>-<timestamp>.pg1fs.img` | p2 — the secure flag, BL magic lives here | 119 MB |
-| `<serial>-<timestamp>.board_info.img` | p3 — CID, IMEI, board data lives here | 16 KB |
-| `<serial>-<timestamp>.mfg.img` | p5 — MID lives here | 256 KB |
-| `<serial>-<timestamp>.pg2fs.img` | p6 — the tamper flag lives here | 24 MB |
-
-`restore` refuses an image whose name carries another phone's serial. A bare filename is
-looked up in `backup/`.
-
-Then, one section per command: the output that says it worked, and where it stops.
-`prepare.sh` and the build print in "Building" below and are not repeated here.
 
 ### `status`
 
@@ -203,6 +175,16 @@ scripts/stool.sh backup hboot
   hboot         4194304 bytes
 /path/to/repo/backup/HT495WM00193-20261104-072924.hboot.img
 ```
+
+What a M8's backup holds:
+
+| file | content | size |
+|---|---|---|
+| `<serial>-<timestamp>.txt` | what `status` prints, plus a restore command per image | ~1 KB |
+| `<serial>-<timestamp>.pg1fs.img` | p2 — the secure flag, BL magic lives here | 119 MB |
+| `<serial>-<timestamp>.board_info.img` | p3 — CID, IMEI, board data lives here | 16 KB |
+| `<serial>-<timestamp>.mfg.img` | p5 — MID lives here | 256 KB |
+| `<serial>-<timestamp>.pg2fs.img` | p6 — the tamper flag lives here | 24 MB |
 
 Any firmware partition can be dumped this way, not just the four. `system`,
 `cache` and `userdata` are refused up front: those are Android's filesystems,

@@ -13,7 +13,7 @@ hboot 用 eMMC 的 power-on 写保护锁住固件分区，而这种保护按规�
 ## 前提条件
 
 * 备份数据并[解锁 BL](http://www.htcdev.com/bootloader/)。然后 root，或刷入自带 root 的固件。像 Sunshine 一样临时 root 可以不用解锁 BL，S-OFF 之后随便解锁。
-* 一套交叉工具链 + 能跑 kbuild 的机器：Linux，或 MSYS2/Git Bash（见 [Windows 工具链](#windows-工具链)）。`adb` 和 `python3` 也要在 PATH 里——脚本靠前者和手机打交道，靠后者做十六进制转换、md5 和 PNG 转换。
+* 一套交叉工具链 + 能跑 kbuild 的机器：Linux，或 MSYS2/Git Bash（见 [Windows 工具链](#windows-工具链)）。
 
 ---
 
@@ -66,27 +66,11 @@ scripts/stool.sh splash photo.png        # 换开机第一屏，尺寸取自 tar
 
 每个参数放在哪、备份哪些分区，都来自 `targets.conf`：一种布局一项，用设备在 `/sys/class/block/*/uevent` 里报的尺寸去匹配。布局对不上的机器会在写入之前被拒绝；要加一项，见[4. 参数偏移](#4-参数偏移)。
 
-没有整份备份是自动做的：`backup` 写出 `backup/<序列号>-<时间戳>.{txt,img}`（四个整分区，外加一份等于 `status` 输出、末尾附还原命令的 txt），`restore <partition> <file.img>` 再把其中一张 img 写回去，`pg1fs` 里的 `0x8400` 也在其中。所以镜像里的状态说了算：还原一份 S-ON 时期拍的 `pg1fs.img`，手机就回到 S-ON。不打招呼就 dump 的只有 `nowarn` 和 `splash`：它们只把自己即将覆盖的那一个分区存下来，那是撤销用的，不是别处的保险。（`son` 也会临时 dump 一次 `hboot` 去查那六行，查完就删。）
-
 `set tamper_flag` 接受 0..255 的十进制，标准取值是 `0` 和 `4`。这个 u32（4 字节，只有最低字节非零）就是 hboot `Software status:` 那行的唯一来源：`00` 显示 `*** Software status: Official ***`，其他显示 `*** Software status: Modified ***`。bootloader 侧也能读同一个值：`fastboot oem get_tamper_flag` 返回 `Tamper_Flag: 0x0`，这条命令不在 `getvar all` 里，只在 `oem ?` 的列表里。
 
 `set secure_flag` 就是 `soff` 最后一步的那次写入，单独跑：写 `0x8400`，再回读，不断电也不重启。S-ON 时写 `0` 会先探测 `mmc_cmd wp`：只有真的还有写保护才拒绝；位图全零（[移植](#5-移植) A 档那种旧 hboot）就照写。已 S-OFF 的机器上，还原了一份 S-ON 时期拍的 `pg1fs.img` 之后，也用它把 `00` 写回去。
 
 `lock` / `unlock` 直接写 `pg1fs`（p2）0x8404 的四个字节：`HTCU` = 解锁，`00000000` = 锁定。hboot 开机比对的就是这串 magic，所以设备一旦 S-OFF 就不需要在官网申请的解锁码了；也不走 `fastboot oem lock`：那条只会得到 `RELOCKED`，而 hboot 3.19 根本没有 `oem unlock` 命令（返回 `[ERR] Command error`）。
-
-M8 的 `backup` 写出这些文件：
-
-| 文件 | 内容 | 大小 |
-|---|---|---|
-| `<serial>-<timestamp>.txt` | `status` 的输出，末尾附上每个镜像的还原命令 | 约 1 KB |
-| `<serial>-<timestamp>.pg1fs.img` | p2，secure flag、BL magic 在这里 | 119 MB |
-| `<serial>-<timestamp>.board_info.img` | p3，CID、IMEI、板级数据在这里 | 16 KB |
-| `<serial>-<timestamp>.mfg.img` | p5，MID 在这里 | 256 KB |
-| `<serial>-<timestamp>.pg2fs.img` | p6，tamper flag 在这里 | 24 MB |
-
-`restore` 比对文件名里的序列号：和当前机器不一致时直接拒绝，只给文件名时到 `backup/` 里找。
-
-下面每条命令：什么输出说明它成了，以及会停在哪。`prepare.sh` 和编译的输出在下面的「构建」里，不在这里重复。
 
 ### `status`
 
@@ -128,6 +112,16 @@ scripts/stool.sh backup hboot
   hboot         4194304 bytes
 /path/to/repo/backup/HT495WM00193-20261104-072924.hboot.img
 ```
+
+M8 的 `backup` 写出这些文件：
+
+| 文件 | 内容 | 大小 |
+|---|---|---|
+| `<serial>-<timestamp>.txt` | `status` 的输出，末尾附上每个镜像的还原命令 | 约 1 KB |
+| `<serial>-<timestamp>.pg1fs.img` | p2，secure flag、BL magic 在这里 | 119 MB |
+| `<serial>-<timestamp>.board_info.img` | p3，CID、IMEI、板级数据在这里 | 16 KB |
+| `<serial>-<timestamp>.mfg.img` | p5，MID 在这里 | 256 KB |
+| `<serial>-<timestamp>.pg2fs.img` | p6，tamper flag 在这里 | 24 MB |
 
 这台手机上的固件分区都能这样 dump，不限于那四个。`system`、`cache`、`userdata` 除外：它们是 Android 的文件系统，不是本工具管的固件，`backup system` 会直接拒绝。它不需要 S-OFF（读分区从来不需要），也不需要 `targets.conf` 里有对应的一节：名字和长度都来自设备，所以本工具不认识偏移的机器照样能备份。`nowarn` 和 `splash` 在覆盖自己要改的那个分区之前，调用的就是它。
 
