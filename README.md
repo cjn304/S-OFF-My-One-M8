@@ -33,7 +33,7 @@ The commands below assume `adb shell` is root: a userdebug or eng ROM, where
 inside the su command, or the non-root shell performs it first and fails with
 `Permission denied`. Every `stool.sh` command and `prepare.sh` finds root on
 its own (Magisk `su`, adb root, or a userdebug build). For details on `prepare.sh`
-and `build.sh` , see [Building](#building). For details on `stool.sh`, see
+and `build.sh`, see [Building](#building). For details on `stool.sh`, see
 [Commands and expected output](#commands-and-expected-output).
 
 ```sh
