@@ -13,7 +13,7 @@ hboot 用 eMMC 的 power-on 写保护锁住固件分区，而这种保护按规�
 ## 前提条件
 
 * 备份数据并[解锁 BL](http://www.htcdev.com/bootloader/)。然后 root，或刷入自带 root 的固件。像 Sunshine 一样临时 root 可以不用解锁 BL，S-OFF 之后随便解锁。
-* 一套交叉工具链 + 能跑 kbuild 的机器：Linux，或 MSYS2/Git Bash（见 [Windows 工具链](#windows-工具链)）。
+* 一套交叉工具链 + 能跑 kbuild 的机器：Linux，或 MSYS2/Git Bash（见 [Windows 工具链](#windows-工具链)）。`adb` 和 `python3` 也要在 PATH 里——脚本靠前者和手机打交道，靠后者做十六进制转换、md5 和 PNG 转换。
 
 ---
 
@@ -45,7 +45,7 @@ scripts/stool.sh restore pg2fs HT495WM00193-20261104-045201.pg2fs.img
 
 ## 命令和期望输出
 
-`scripts/stool.sh` 是下面全部命令的入口。会写设备的命令（`set`、`lock`、`unlock`、`nowarn`、`splash`）在 dump 和写入之前先查 Security 状态，S-ON 直接拒绝，一个字节都不会写。`status`、`backup` 只读，`restore` 的分区由参数给出，`soff`、`son` 和 `set secure_flag 0` 本来就是改 Security 状态本身，这几条不预先要求 S-OFF；`set secure_flag 0` 仍会先探测写保护，真还有保护就拒绝。`write` 正好相反，它不查 Security 状态：hboot 3.19 以前的机器在 S-ON 下就没设保护；`soff` 掉电那一步之后、`secure_flag` 还没写的时候，机器也仍然是 S-ON 而保护已经没了。这两种时候写是能落地的，按 Security 状态一刀切会把它们挡在门外。它也不要求 `targets.conf` 里有对应的一节——分区和偏移都是参数。写保护还在时它写不进去，回读会失败，这是有意的信号，不是偏移错了。
+`scripts/stool.sh` 是下面全部命令的入口。会写设备的命令（`set`、`lock`、`unlock`、`nowarn`、`splash`）在 dump 和写入之前先查 Security 状态，S-ON 直接拒绝，一个字节都不会写。`status`、`backup` 只读，`restore` 的分区由参数给出，`soff`、`son` 和 `set secure_flag 0` 本来就是改 Security 状态本身，这几条不预先要求 S-OFF；`set secure_flag 0` 仍会先探测写保护，真还有保护就拒绝。`write` 正好相反，它不查 Security 状态：hboot 3.19 以前的机器可能根本没设保护（`/dev/mmc_cmd wp` 看一眼就知道）；`soff` 掉电那一步之后、`secure_flag` 还没写的时候，机器也仍然是 S-ON 而保护已经没了。这两种时候写是能落地的，按 Security 状态一刀切会把它们挡在门外。它也不要求 `targets.conf` 里有对应的一节——分区和偏移都是参数。写保护还在时它写不进去，回读会失败，这是有意的信号，不是偏移错了。
 
 ```sh
 scripts/stool.sh status                  # Security 状态 + 其他参数（Android 或 fastboot 都行）
@@ -66,7 +66,7 @@ scripts/stool.sh splash photo.png        # 换开机第一屏，尺寸取自 tar
 
 每个参数放在哪、备份哪些分区，都来自 `targets.conf`：一种布局一项，用设备在 `/sys/class/block/*/uevent` 里报的尺寸去匹配。布局对不上的机器会在写入之前被拒绝；要加一项，见[4. 参数偏移](#4-参数偏移)。
 
-没有整份备份是自动做的：`backup` 写出 `backup/<序列号>-<时间戳>.{txt,img}`（四个整分区，外加一份等于 `status` 输出、末尾附还原命令的 txt），`restore <partition> <file.img>` 再把其中一张 img 写回去，`pg1fs` 里的 `0x8400` 也在其中。所以镜像里的状态说了算：还原一份 S-ON 时期拍的 `pg1fs.img`，手机就回到 S-ON。不打招呼就 dump 的只有 `nowarn` 和 `splash`：它们只把自己即将覆盖的那一个分区存下来，那是撤销用的，不是别处的保险。
+没有整份备份是自动做的：`backup` 写出 `backup/<序列号>-<时间戳>.{txt,img}`（四个整分区，外加一份等于 `status` 输出、末尾附还原命令的 txt），`restore <partition> <file.img>` 再把其中一张 img 写回去，`pg1fs` 里的 `0x8400` 也在其中。所以镜像里的状态说了算：还原一份 S-ON 时期拍的 `pg1fs.img`，手机就回到 S-ON。不打招呼就 dump 的只有 `nowarn` 和 `splash`：它们只把自己即将覆盖的那一个分区存下来，那是撤销用的，不是别处的保险。（`son` 也会临时 dump 一次 `hboot` 去查那六行，查完就删。）
 
 `set tamper_flag` 接受 0..255 的十进制，标准取值是 `0` 和 `4`。这个 u32（4 字节，只有最低字节非零）就是 hboot `Software status:` 那行的唯一来源：`00` 显示 `*** Software status: Official ***`，其他显示 `*** Software status: Modified ***`。bootloader 侧也能读同一个值：`fastboot oem get_tamper_flag` 返回 `Tamper_Flag: 0x0`，这条命令不在 `getvar all` 里，只在 `oem ?` 的列表里。
 
@@ -109,7 +109,7 @@ secure flag 3           pg1fs @ 0x8400
 tamper flag 0           pg2fs @ 0x511804
 ```
 
-`target` 是 `targets.conf` 里命中的那一项（节名就是 `fastboot getvar product` 的输出，这台是 `m8_ul`），也是第一个要看的东西：出现 `unknown - no targets.conf section matches` 就说明表里没有这个布局，它下面那行 `observed:` 贴进新增的一项即可（见[4. 参数偏移](#4-参数偏移)）。下面 `hboot:` 那行是设备实际报告的 bootloader 构建号。`soff` 要的是 `Security: ON`，已经是 S-OFF 时会打印 `already S-OFF` 直接返回；出现 `Security: unknown (no root ...)` 说明 `su` 还不通，后面每一步也一样跑不动。`Software status` 与 bootloader 界面上那行同源，由 `tamper_flag` 那个 u32 决定：`0` 是 `Official`，其它任何值都是 `Modified`。`modules: enabled` 是 `modules_disabled=0` 的另一种说法，内核要能加载模块，`disabled` 时 `insmod` 会被拒：比如 M8 的 LineageOS 17.1。`selinux: Enforcing` 不致命：`soff` 只告警、照样往下走，模块能不能加载取决于 `su` 落到的域；如果被拒，这次开机先 `setenforce 0` 再重来。
+`target` 是 `targets.conf` 里命中的那一项（节名就是 `fastboot getvar product` 的输出，这台是 `m8_ul`），也是第一个要看的东西：出现 `unknown - no targets.conf section matches` 就说明表里没有这个布局，它下面那行 `observed:` 贴进新增的一项即可（见[4. 参数偏移](#4-参数偏移)）。下面 `hboot:` 那行是设备实际报告的 bootloader 构建号。`soff` 要的是 `Security: ON`，已经是 S-OFF 时会打印 `already S-OFF` 直接返回；出现 `Security: unknown (no root ...)` 说明 `su` 还不通，后面每一步也一样跑不动。`Software status` 与 bootloader 界面上那行同源，映射见上面的 `set tamper_flag`。`modules: enabled` 是 `modules_disabled=0` 的另一种说法，内核要能加载模块，`disabled` 时 `insmod` 会被拒：比如 M8 的 LineageOS 17.1。`selinux: Enforcing` 不致命：`soff` 只告警、照样往下走，模块能不能加载取决于 `su` 落到的域；如果被拒，这次开机先 `setenforce 0` 再重来。
 
 ### `backup`
 
@@ -232,7 +232,7 @@ scripts/stool.sh restore mfg HT495WM00193-20261104-045201.mfg.img
 
 六行开发警告是 hboot 在启动镜像签名校验失败时画出来的，校验覆盖 `boot` 和 `recovery` 两个分区，任一不符都会画。
 
-在 6.12.1540.4 的 hboot 里，六行共用一个绘制函数（文件偏移 `0x18B64`），全镜像只有一条 `bl` 指令进入它（`0x147EA`）。这条指令位于按分区校验的函数里，而该函数有六个入口：两个把 mode 设为 `9` 或 `0x0F`，读 `boot`；四个设为 `3`，读 `recovery`。任一入口校验失败，都会执行同一条 `bl 0x18B64`。其中两个 recovery 入口在 fastboot 命令处理函数里，调用前刚给主机回过 `OKAY`。
+在 6.12.1540.4 的 hboot 里，六行共用一个绘制函数（文件偏移 `0x18B64`），全镜像只有一条 `bl` 指令进入它（`0x147EA`）。这条指令位于按分区校验的函数里（`0xF51490C`），而该函数有六个入口：两个把 mode 设为 `9` 或 `0x0F`，读 `boot`；四个设为 `3`，读 `recovery`。任一入口校验失败，都会执行同一条 `bl 0x18B64`。其中两个 recovery 入口在 fastboot 命令处理函数里，调用前刚给主机回过 `OKAY`。
 
 调用点前面紧挨着签名校验（`0x147D4`）：校验返回 0 就直接启动，非 0 才进这个函数画警告、刷屏，然后继续启动。4.18 的 `3aa067db` 是同一结构（函数 `0x18258`，调用点 `0x142AE`，校验 `0x14298`）。
 
@@ -241,11 +241,11 @@ scripts/stool.sh restore mfg HT495WM00193-20261104-045201.mfg.img
 运行前要知道两件事：
 
 - hboot 带 HTC 签名，改一个字节签名就废了。S-OFF 时 SBL 跳过校验，所以还能启动；一旦 `son` 把 secure flag 写回 3，下次启动 SBL 重新验签，失败就停在那里——hboot 不会执行，fastboot、RUU 都进不去，只剩 EDL。改之前必须留下 `nowarn` 打出的 `<serial>-<timestamp>.hboot.img`，并且在 `son` 之前用 `restore hboot <序列号>-<时间戳>.hboot.img` 写回去。`son` 会先检查六行是否还在，发现被清空就直接拒绝。
-- 这六行有引用，只是不用 32 位绝对地址：代码先 `ldr rX, [pc, #imm]` 取一个小偏移，再 `add rX, pc` 加上当前 PC，得到字符串地址。所以按 `0x0F58xxxx` 这种绝对地址搜不到，但绘制函数确实存在：6.12.1540.4 上是 `0x18B64`，4.18 的 `3aa067db` 上是 `0x18258`。改字符串仍然是最小改动，因为六行只有这一处绘制，清空内容不影响控制流。
+- 这六行有引用，只是不用 32 位绝对地址：代码先 `ldr rX, [pc, #imm]` 取一个小偏移，再 `add rX, pc` 加上当前 PC，得到字符串地址。所以按 `0x0F58xxxx` 这种绝对地址搜不到，但绘制函数确实存在（地址见上）。改字符串仍然是最小改动，因为六行只有这一处绘制，清空内容不影响控制流。
 
 ### `splash`
 
-`splash` 把 PNG 转成 `sp1` 分区真正的格式：小端 RGB565，尺寸取 `targets.conf` 里该机型那一项（M8 上是 1080x1920，4,147,200 字节），分区其余部分是填充。换机型时正确做法是给 `targets.conf` 加一项，把 `screen` 写成它的原生分辨率，之后直接 `splash photo.png` 就会用那个尺寸；`--size=WxH` 只是临时覆盖，不改配置时才用。写之前会先拿帧大小和分区大小比一遍，装不下就直接停。M8 的 `sp1` 是 5,242,880 字节，1080x1920 刚好装下，1440x2560 的 7,372,800 字节会被拒绝，那个尺寸只适合分区更大的机型。
+`splash` 把 PNG 转成 `sp1` 分区真正的格式：小端 RGB565，尺寸取 `targets.conf` 里该机型那一项（M8 上是 1080x1920，4,147,200 字节）。只有开头这一帧会被写，分区其余部分原样不动。换机型时正确做法是给 `targets.conf` 加一项，把 `screen` 写成它的原生分辨率，之后直接 `splash photo.png` 就会用那个尺寸；`--size=WxH` 只是临时覆盖，不改配置时才用。写之前会先拿帧大小和分区大小比一遍，装不下就直接停。M8 的 `sp1` 是 5,242,880 字节，1080x1920 刚好装下，1440x2560 的 7,372,800 字节会被拒绝，那个尺寸只适合分区更大的机型。
 
 转换由 `scripts/png2rgb565.py` 完成，刻意只用标准库：精简的 Windows 环境里没有 ffmpeg、没有 PIL、没有 ImageMagick。支持非隔行 8 位 PNG 的灰度、灰度+alpha、RGB、RGBA 和调色板，缩放用双线性；其它格式会明确报错而不是生成一张错图（JPG 也一样，先另存成 PNG）。
 
@@ -260,6 +260,7 @@ scripts/stool.sh restore mfg HT495WM00193-20261104-045201.mfg.img
 以前固定是 `stretch`，一张 1920×1080 的照片会被悄悄压成 1080×1920。现在默认 `contain`，因为"带黑边的开机图"比"被拉变形的 logo"是更小的错误。
 
 这个转换器检查的是容器不是内容：PNG 能不能读、色彩类型和位深支不支持、结果是不是正好 4,147,200 字节、写进去的字节读回是否一致。它没法告诉你图片是倒的、全黑、全白，或者分辨率太低糊成一片，这些只能你自己看。
+
 ### 不要做
 
 * **不要 `fastboot flash` 固件分区。** S-ON 时 hboot 会逐个核对它们的签名，签不上就拒绝写入，这道检查同时也挡住了坏镜像和别的机型的镜像。S-OFF 之后它不再核对，`fastboot flash pg1fs ...` 会把你给的文件整块写进去，写坏了没有下一道关。
@@ -355,7 +356,7 @@ next:
   adb push kmod/pwrsq_diag.ko //data/local/tmp/ && adb shell 'su -c "insmod /data/local/tmp/pwrsq_diag.ko; dmesg | grep pwrsq"'
 ```
 
-第 5、6 步没有输出就是没事。
+第 5、6 步没有输出就是没事；`previous .config kept as ...` 只是提示旧配置已另存，不是错误。
 
 几处不能想当然的地方：
 
@@ -422,7 +423,7 @@ vermagic: 3.4.0-perf-g708019f SMP preempt mod_unload modversions ARMv7
 make -C tools CROSS=arm-none-linux-gnueabihf-
 ```
 
-`soff` 会把它放进 `/dev`（tmpfs）并以 root 运行：`adb push` 写不了 `/dev`，所以先落到 `/data/local/tmp`，再由 root 在 eMMC 还在的时候拷过去。没有它，`soff` 会在动手机之前停下：写保护检查是唯一能证明断电生效的依据。
+`soff` 会把它放进 `/dev`（devtmpfs）并以 root 运行：`adb push` 写不了 `/dev`，所以先落到 `/data/local/tmp`，再由 root 在 eMMC 还在的时候拷过去。没有它，`soff` 会在动手机之前停下：写保护检查是唯一能证明断电生效的依据。
 
 #### 验收：诊断模块
 

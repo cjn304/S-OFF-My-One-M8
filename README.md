@@ -21,7 +21,9 @@ followed by writing the flag byte.
   or flash a firmware that ships root. Temporary root like
   Sunshine without unlocking BL works too, once S-OFF the BL is yours.
 * A cross toolchain and a host that can run kbuild: Linux, or MSYS2/Git Bash
-  (see [Windows toolchain](#windows-toolchain)).
+  (see [Windows toolchain](#windows-toolchain)). `adb` and `python3` have to be
+  on `PATH` too - the scripts drive the phone through adb, and use python for
+  hex conversion, md5 and the PNG converter.
 
 ---
 
@@ -32,7 +34,7 @@ The commands below assume `adb shell` is root: a userdebug or eng ROM, where
 `adb shell 'su -c "..."'`. The quoting matters - the redirection has to sit
 inside the su command, or the non-root shell performs it first and fails with
 `Permission denied`. Every `stool.sh` command and `prepare.sh` finds root on its own
-(Magisk `su`, adb root, or a userdebug build).For details, see [Building](#building)
+(Magisk `su`, adb root, or a userdebug build). For details, see [Building](#building)
 and [Commands and expected output](#commands-and-expected-output).
 
 ```sh
@@ -68,10 +70,10 @@ argument, and `soff`, `son` and `set secure_flag 0` are how the Security state
 itself is changed, so none of those need S-OFF up front.
 
 `write` is the other way round: it does not check Security state at all. An hboot
-older than 3.19 never arms the protection, and between the power cut inside `soff`
-and the secure-flag write the phone is still S-ON with the protection already
-gone - both are moments when a write lands, and a gate on Security state would
-refuse exactly those. It does not need a `targets.conf` section either, because
+older than 3.19 may never have armed the protection, and between the power cut
+inside `soff` and the secure-flag write the phone is still S-ON with the
+protection already gone - both are moments when a write lands, and a gate on
+Security state would refuse exactly those. It does not need a `targets.conf` section either, because
 the partition and the offset are its arguments. With the protection still armed
 nothing lands and the read-back fails; that is the intended signal, not a wrong
 offset.
@@ -100,13 +102,14 @@ section is refused before anything is written - see
 [section 4](#4-parameter-offsets) to add one.
 
 Nothing is backed up automatically:
-`backup` writes `backup/<serial>-<timestamp>.{txt,img}` - five whole partitions
+`backup` writes `backup/<serial>-<timestamp>.{txt,img}` - four whole partitions
 plus a txt that reproduces `status` and ends with one restore command per image
 - and `restore` writes those images
 back, `0x8400` among them. The flag inside the image wins, so restoring a set
 taken while S-ON puts the phone back to S-ON. The only dumps taken without
 asking are the ones `nowarn` and `splash` make of the single partition they
-are about to overwrite; that dump is their undo path, nothing else.
+are about to overwrite; that dump is their undo path, nothing else.  (`son`
+dumps `hboot` once to look for the six lines and deletes it again.)
 
 `set tamper_flag` takes any decimal 0..255, standard values are `0` and `4`.
 That u32 (four bytes, only the lowest non-zero) is the only input to hboot's `Software status:` line: `00` prints
@@ -175,10 +178,10 @@ the bootloader build the phone actually reports. `soff` wants
 `Security: ON`; on an already S-OFF phone it prints `already S-OFF` and
 returns. `Security: unknown (no root ...)` means `su` does not work yet, and
 nothing below will either. `Software status` is the same line the bootloader
-prints, taken from the `tamper_flag` u32: `0` is `Official`, anything else is
-`Modified`. `modules: enabled` is `modules_disabled=0` spelled as the capability
-it grants; The kernel has to be able to load modules, `insmod` is refused when
-`disabled`: e.g. LineageOS 17.1 for M8. `selinux: Enforcing` is not fatal
+prints, derived from `tamper_flag` as described above. `modules: enabled` is
+`modules_disabled=0` spelled as the capability it grants. The kernel has to be
+able to load modules: `insmod` is refused when it is `disabled` - LineageOS 17.1
+for the M8, for example. `selinux: Enforcing` is not fatal
 - `soff` warns and carries on, and whether the module loads depends on the domain
 `su` lands in. If it is denied, `setenforce 0` for this boot and rerun.
 
@@ -347,11 +350,10 @@ scripts/stool.sh restore mfg HT495WM00193-20261104-045201.mfg.img
 
 Any firmware partition on the phone works, not only the six this tool writes.
 `system`, `cache` and `userdata` are refused up front: those are Android's
-filesystems, not firmware this tool touches. Before writing, it prints the
-When the filename starts with a serial, that serial has to match the phone,
-otherwise the run stops without writing a byte (old backups without the prefix
-only get a note). What is left is
-length: an image is one whole partition, so it has to be exactly that
+filesystems, not firmware this tool touches. When the filename starts with a
+serial, that serial has to match the phone, otherwise the run stops without
+writing a byte (old backups without the prefix only get a note). The remaining
+check is length: an image is one whole partition, so it has to be exactly that
 partition's length, and the numbers come from the device
 (`/sys/class/block/*/uevent`, the same probe that picks the `targets.conf`
 section). A length that does not fit, a name the phone does not have, or a
@@ -408,9 +410,9 @@ Two things to know before running it:
   strings first and refuses if they were blanked.
 - These six strings are **not** unreferenced.  The draw function loads their
   addresses with a 16-bit `ldr rX, [pc, #imm]` plus `add rX, pc`: a small
-  offset, then the current PC added.  That is why searching for a 32-bit
-  absolute address finds nothing, though the draw function does exist - at
-  `0x18B64` on 6.12.1540.4 and at `0x18258` on the 4.18 `3aa067db` build.
+  offset, then the current PC added.  That is why searching for a 32-bit absolute
+  address such as `0x0F58xxxx` finds nothing, though the draw function does exist
+  (addresses above).
   Blanking the strings is still the smallest edit, because only one place draws
   them and the edit changes the text, not the control flow.
 
@@ -418,8 +420,9 @@ Two things to know before running it:
 
 `splash` converts a PNG into what the `sp1` partition actually holds:
 little-endian RGB565 at the size `targets.conf` gives for the model - 1080x1920
-on the M8, 4,147,200 bytes - and the rest of the partition is padding.  For a
-model with a different panel, add its section to `targets.conf` with `screen` set
+on the M8, 4,147,200 bytes.  Only that first frame is written; the rest of the
+partition is left as it was.  For a model with a different panel, add its section
+to `targets.conf` with `screen` set
 to the native resolution; `splash photo.png` then picks it up.  `--size=WxH` is
 only a temporary override for when you do not want to touch the config.  The
 frame size is checked against the partition size before anything is written: the
@@ -449,6 +452,7 @@ readable, the colour type and bit depth are supported, the result is exactly
 4,147,200 bytes, and the written bytes read back identical.  It cannot tell you
 that the image is upside down, all black, all white, or too low resolution to
 look good - that is on you.
+
 ### Do not
 
 * **`fastboot flash` a firmware partition.** While S-ON, hboot checks the
@@ -528,7 +532,7 @@ nothing at all.
 ### 1. Get the source
 
 Download the kernel source your firmware was close to. HTC publishes it on
-[htcdev.com](https://www.htcdev.com/devcenter/downloads)(Kernel Source Code).
+[htcdev.com](https://www.htcdev.com/devcenter/downloads) (Kernel Source Code).
 For instance `m8ul-3.4.0-perf-ga6393e1.zip`; take the one matching what your
 phone reports. It contains `kernel570.tar.gz` (`kernel/`) and `platform.tar.gz`
 (the rest of the tree). Only `kernel/` matters.
@@ -589,7 +593,8 @@ next:
   adb push kmod/pwrsq_diag.ko //data/local/tmp/ && adb shell 'su -c "insmod /data/local/tmp/pwrsq_diag.ko; dmesg | grep pwrsq"'
 ```
 
-Steps 5 and 6 print nothing when they work.
+Apart from `previous .config kept as ...` (a note that the old config was saved),
+steps 5 and 6 print nothing when they work.
 
 Things that are easy to get wrong:
 
@@ -714,7 +719,7 @@ either, it is a static ARM binary:
 make -C tools CROSS=arm-none-linux-gnueabihf-
 ```
 
-`soff` puts it in `/dev` (tmpfs) and runs it as root - `adb push` cannot write
+`soff` puts it in `/dev` (devtmpfs) and runs it as root - `adb push` cannot write
 there, so it lands in `/data/local/tmp` first and root copies it across while
 the eMMC is still up. Without it `soff` stops
 before touching the phone: the write-protection check is the only thing that
@@ -893,7 +898,7 @@ re-checking:
 * `vreg` and `mmc_dev` stay `8941_l20` and `msm_sdcc.1`. Both are board-level
   **data**, not driver names, which is why searching the driver sources will not
   find them; another model is an edit to these two lines plus a re-run of
-  `prepare.sh`, not a change to the C:
+  `prepare.sh`, not a change to the C code:
   * the rail is `regulator-name = "8941_l20"` in
     `arch/arm/boot/dts/msm-pm8x41-rpm-regulator.dtsi` (`8941` is the PM8941,
     `l20` is LDO20); the driver itself is the generic `qcom,rpm-regulator-smd`.
@@ -1312,7 +1317,7 @@ voided warranties. If you brick it, you own both halves.
 ## Credits
 
 The code and prose here were written with AI assistance. Every address, offset,
-and verified claim was checked against a real device what could not be tested
+and verified claim was checked against a real device; what could not be tested
 is marked as such. The experiments, the failure analysis and the decisions
 about what to keep are human work.
 

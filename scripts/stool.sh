@@ -1283,9 +1283,9 @@ stool.sh $VERSION - HTC One M8 S-OFF control tool
   stool.sh splash <image.png> [--size=WxH] [--fit=cover|stretch]
                                    replace the first boot screen
 
-Every command starts by reading the current S state, and anything that writes
-is refused while S-ON.  Nothing is backed up automatically: run
-'stool.sh backup' first if you want a way back.
+Anything that writes firmware is refused while S-ON, except 'soff', 'son',
+'set secure_flag 0', 'write' and 'restore'.  Nothing is backed up
+automatically: run 'stool.sh backup' first if you want a way back.
 
 Every command accepts -h / --help: it prints this text and touches nothing.
 
