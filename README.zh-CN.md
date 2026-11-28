@@ -45,7 +45,7 @@ scripts/stool.sh restore pg2fs HT495WM00193-20261104-045201.pg2fs.img
 
 ## 命令和期望输出
 
-`scripts/stool.sh` 是下面全部命令的入口。会写设备的命令（`set`、`lock`、`unlock`、`nowarn`、`splash`）在 dump 和写入之前先查 Security 状态，S-ON 直接拒绝，一个字节都不会写。`status`、`backup` 只读，`restore` 的分区由参数给出，`soff`、`son` 和 `set secure_flag 0` 本来就是改 Security 状态本身，这几条不预先要求 S-OFF；`set secure_flag 0` 仍会先探测写保护，真还有保护就拒绝。`write` 正好相反，它不查 Security 状态：hboot 3.19 以前的机器可能根本没设保护（`/dev/mmc_cmd wp` 看一眼就知道）；`soff` 掉电那一步之后、`secure_flag` 还没写的时候，机器也仍然是 S-ON 而保护已经没了。这两种时候写是能落地的，按 Security 状态一刀切会把它们挡在门外。它也不要求 `targets.conf` 里有对应的一节——分区和偏移都是参数。写保护还在时它写不进去，回读会失败，这是有意的信号，不是偏移错了。
+`scripts/stool.sh` 是下面全部命令的入口。会写设备的命令（`set`、`lock`、`unlock`、`nowarn`、`splash`）在 dump 和写入之前先查 Security 状态，S-ON 直接拒绝，一个字节都不会写。`status`、`backup` 只读，`restore` 的分区由参数给出，`soff`、`son` 和 `set secure_flag 0` 本来就是改 Security 状态本身，这几条不预先要求 S-OFF；`set secure_flag 0` 仍会先探测写保护，真还有保护就拒绝。`write` 正好相反，它不查 Security 状态。能不能写取决于 eMMC 上还有没有写保护，和 S-ON/S-OFF 不是一回事，能写的有三种时候：旧 hboot 可能压根没设保护（`/dev/mmc_cmd wp` 看一眼就知道）、已经 S-OFF、`soff` 掉电之后到 `secure_flag` 写进去之前（那时仍然是 S-ON，保护已经没了）。按 Security 状态一刀切会把它们挡在门外。它也不要求 `targets.conf` 里有对应的一节——分区和偏移都是参数。写保护还在时它写不进去，回读不一致就是判据，不是偏移错了。
 
 ```sh
 scripts/stool.sh status                  # Security 状态 + 其他参数（Android 或 fastboot 都行）
@@ -189,11 +189,11 @@ adb shell 'dmesg | grep -i "card status"'
 ```
 
 * `card status 0x400d00`：保护还在，说明断电实际上没发生（这一位的含义见[工作原理](#工作原理) 第 1 节）。`dmesg` 里必须有 `pwrsq: ops->disable ret=0`。按快速开始挂载过 debugfs 的话，`/sys/kernel/debug/regulator/8941_l20/` 下有 `enable`，eMMC 消失期间它应当是 0；没挂 debugfs 时这个路径不存在，只能靠 `ops->disable ret=0` 和断电后的 I/O 错误判断。
-* 完全没有 `card status` 报错，你读的是页缓存。验证之前永远先 `sync` + `echo 3 > /proc/sys/vm/drop_caches`。
+* 完全没有 `card status` 报错，说明你读的是页缓存；回读之前要 `sync` 再丢缓存，命令和原因见[工作原理](#工作原理) 第 4 节。
 
 #### 写 flag
 
-`== write secure flag ==`：`pg1fs 0x8400 = 0`。写入 `00` 后把这 4 个字节读回来，回读之前做了 `dd` + `sync` + `drop_caches`，所以值来自 eMMC，不是页缓存。对不上时停在 `read-back mismatch`，既然上一阶段过了，那就是写没落上去，回头看上面那两条。
+`== write secure flag ==`：`pg1fs 0x8400 = 0`。写入 `00` 后把这 4 个字节读回来，回读发生在 `sync` + `drop_caches` 之后，所以值来自 eMMC。对不上时停在 `read-back mismatch`，既然上一阶段过了，那就是写没落上去，回头看上面那两条。
 
 #### 验证
 
@@ -492,7 +492,7 @@ od -An -v -tx1 backup/*.mfg.img | tr -d ' \n' \
 
 这两条对着 M8 的 `targets.conf` 跑一遍，得到的正是 `cid = board_info:0x14:8:ascii` 和 `mid = mfg:0x4000:18:utf16le`。4 字节的数值字段搜不出来：`tamper_flag` 只有 0 和 4，一个 23 MB 的分区里 `04000000` 有成千上万个。
 
-**写探针是能写之后的事，不是定位的第一步。** 一台正常开机的 S-ON 机器上，bootloader 在 eMMC 这一级保护着固件分区，`pg1fs` 上实测直接回 `card status 0x400d00`：`dd` 报成功，字节落不下去，回读必然不一致（[工作原理](#工作原理) 第 1 节）。`stool.sh write` 用在写真的能落地的时候：hboot 3.19 以前没设保护的机器，或者已经 S-OFF、或者掉电清掉保护之后，拿它把候选值写一遍读回，作为最后一道确认。
+**写探针是能写之后的事，不是定位的第一步。** 一台正常开机的 S-ON 机器上，bootloader 在 eMMC 这一级保护着固件分区，`pg1fs` 上实测直接回 `card status 0x400d00`：`dd` 报成功，字节落不下去，回读必然不一致（[工作原理](#工作原理) 第 1 节）。等到写能落地（哪几种时候能写，见[命令和期望输出](#命令和期望输出) 里 `write` 那段），`stool.sh write` 就是把候选值写一遍读回，作为最后一道确认。
 
 `screen` 是唯一不带偏移的键：它给出 `splash` 默认转换成的分辨率；`bl_partition` 则是 `nowarn` 要改的那个分区（M8 上叫 `hboot`，别的机型可能叫 `aboot`），它的长度也用来校验镜像大小。
 
@@ -703,7 +703,7 @@ eMMC 消失了，`mmcblk0*` 全没了，除了重启没有回头路。这就是�
 dd if=/dev/zero of=/dev/block/bootdevice/by-name/pg1fs bs=1 seek=33792 count=1
 ```
 
-`33792` 就是 `0x8400`。字段是 4 字节，但值只有 `0` 和 `3`，高三个字节恒为 0，所以从 S-ON 改 S-OFF 时只有最低字节从 `03` 变 `00`；上面这条 `dd` 就是只写这 1 个字节。工具走的是写满 4 字节（`set secure_flag 0` 的输出里是 `4+0 records`），高字节里万一有残留也会一并清掉。`0x8404` 那 4 个字节是 bootloader 的锁状态，不属于 flag（`HTCU` 解锁、`00000000` 锁定），只写 0x8400 时它原样不动。回读和之后为什么要 `drop_caches`，见[写 flag](#写-flag)。
+`33792` 就是 `0x8400`。字段是 4 字节，但值只有 `0` 和 `3`，高三个字节恒为 0，所以从 S-ON 改 S-OFF 时只有最低字节从 `03` 变 `00`；上面这条 `dd` 就是只写这 1 个字节。工具走的是写满 4 字节（`set secure_flag 0` 的输出里是 `4+0 records`），高字节里万一有残留也会一并清掉。`0x8404` 那 4 个字节是 bootloader 的锁状态，不属于 flag（`HTCU` 解锁、`00000000` 锁定），只写 0x8400 时它原样不动。
 
 `pg1fs + 0x424` 还有 4 个字节，老版 Firewater/Sunshine 的配方会一起写。**这台机器上不需要**：S-OFF 成功后，分区头部（0..0x1000，含 `0x424`）与改动前的备份逐字节一致，手机正常启动。不要动它。
 

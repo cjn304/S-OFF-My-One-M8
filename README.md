@@ -69,14 +69,15 @@ before they dump or write anything, and stop with nothing written if S-ON.
 argument, and `soff`, `son` and `set secure_flag 0` are how the Security state
 itself is changed, so none of those need S-OFF up front.
 
-`write` is the other way round: it does not check Security state at all. An hboot
-older than 3.19 may never have armed the protection, and between the power cut
-inside `soff` and the secure-flag write the phone is still S-ON with the
-protection already gone - both are moments when a write lands, and a gate on
-Security state would refuse exactly those. It does not need a `targets.conf` section either, because
-the partition and the offset are its arguments. With the protection still armed
-nothing lands and the read-back fails; that is the intended signal, not a wrong
-offset.
+`write` is the other way round: it does not check Security state at all. Whether
+a write lands depends on the eMMC's write protection, which is not the same thing
+as S-ON/S-OFF; there are three moments when it does: an hboot that never armed
+the protection (the bitmap tells you), a phone that is already S-OFF, and the
+window inside `soff` after the power cut but before the secure flag is written
+(still S-ON, protection already gone). A gate on Security state would refuse all
+three. It does not need a `targets.conf` section either, because the partition
+and the offset are its arguments. With the protection still armed nothing lands
+and the read-back fails; that is the signal, not a wrong offset.
 
 ```sh
 scripts/stool.sh status                  # Security state + other parameters (Android or fastboot)
@@ -306,14 +307,15 @@ adb shell 'dmesg | grep -i "card status"'
   `/sys/kernel/debug/regulator/8941_l20/enable` exists and must read 0 while the
   eMMC is gone; without debugfs that path does not exist, and
   `ops->disable ret=0` plus the I/O errors are what you have.
-* no `card status` error at all - you read back from the page cache. Always
-  `sync` + `echo 3 > /proc/sys/vm/drop_caches` before verifying.
+* no `card status` error at all - you read back from the page cache. `sync` and
+  drop the cache before the read-back; the command and the reason are in section
+  4 of [How it works](#how-it-works).
 
 #### Write flag
 
 `== write secure flag ==` - `pg1fs 0x8400 = 0`. It writes `00` and reads the 4
 bytes back; the read-back follows `dd` + `sync` + `drop_caches`, so the value
-came off the eMMC and not out of the page cache. A mismatch stops the run with
+came off the eMMC. A mismatch stops the run with
 `read-back mismatch` - since the previous stage passed, that means the write did
 not stick: see the two bullets above.
 
@@ -824,9 +826,10 @@ partition holds thousands of `04000000`.
 booted normally into S-ON the bootloader protects the firmware partitions at the
 eMMC level, and `pg1fs` answers `card status 0x400d00`: `dd` reports success,
 nothing reaches the flash, and the read-back cannot match (section 1 of
-[How it works](#how-it-works)). `stool.sh write` is for the cases where a write
-does land: an hboot before 3.19 that never armed the protection, or after S-OFF,
-or after the power cut cleared it - the last confirmation, not the first step.
+[How it works](#how-it-works)). Once writes land - the three cases are listed
+under `write` in [Commands and expected output](#commands-and-expected-output) -
+`stool.sh write` is how a candidate gets written once and read back: the last
+confirmation, not the first step.
 
 `screen` is the only key without an offset: it sets the default WxH `splash`
 converts to, and `bl_partition` names the partition `nowarn` rewrites - `hboot`
@@ -1173,8 +1176,7 @@ the lowest one, `03` -> `00`; that `dd` writes only that single byte. The tool
 writes all four (`set secure_flag 0` reports `4+0 records`), which also clears
 any stale high byte. The 4-byte magic at `0x8404` is the bootloader lock state,
 not part of the flag - `HTCU` unlocked, `00000000` locked - and writing the flag
-leaves it as it was. The read-back and the `drop_caches` that makes it
-trustworthy are in [write flag](#write-flag).
+leaves it as it was.
 
 There is a second 4-byte field at `pg1fs + 0x424` that the old
 Firewater/Sunshine payload also writes. On this device it is **not** required:
