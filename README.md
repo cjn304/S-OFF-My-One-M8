@@ -31,9 +31,10 @@ The commands below assume `adb shell` is root: a userdebug or eng ROM, where
 `adb root` works, or a rooted stock ROM, where every `adb shell ...` becomes
 `adb shell 'su -c "..."'`. The quoting matters - the redirection has to sit
 inside the su command, or the non-root shell performs it first and fails with
-`Permission denied`. Every `stool.sh` command and `prepare.sh` finds root on its own
-(Magisk `su`, adb root, or a userdebug build). For details, see [Building](#building)
-and [Commands and expected output](#commands-and-expected-output).
+`Permission denied`. Every `stool.sh` command and `prepare.sh` finds root on
+its own (Magisk `su`, adb root, or a userdebug build). For details on `prepare.sh`
+and `build.sh` , see [Building](#building). For details on `stool.sh`, see
+[Commands and expected output](#commands-and-expected-output).
 
 ```sh
 # 0. check root, Security state, modules, SELinux
@@ -59,23 +60,6 @@ scripts/stool.sh restore pg2fs HT495WM00193-20261104-045201.pg2fs.img
 ---
 
 ## Commands and expected output
-
-`scripts/stool.sh` is the entry point for every command below. Commands that
-write (`set`, `lock`, `unlock`, `nowarn`, `splash`) check for Security state
-before they dump or write anything, and stop with nothing written if S-ON.
-`status` and `backup` only read, `restore` takes the partition from its
-argument, and `soff`, `son` and `set secure_flag 0` are how the Security state
-itself is changed, so none of those need S-OFF up front.
-
-`write` is the other way round: it does not check Security state at all. Whether
-a write lands depends on the eMMC's write protection, which is not the same thing
-as S-ON/S-OFF; there are three moments when it does: an hboot that never armed
-the protection (the bitmap tells you), a phone that is already S-OFF, and the
-window inside `soff` after the power cut but before the secure flag is written
-(still S-ON, protection already gone). A gate on Security state would refuse all
-three. It does not need a `targets.conf` section either, because the partition
-and the offset are its arguments. With the protection still armed nothing lands
-and the read-back fails; that is the signal, not a wrong offset.
 
 ```sh
 scripts/stool.sh status                  # Security state + other parameters (Android or fastboot)

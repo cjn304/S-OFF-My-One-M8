@@ -19,7 +19,7 @@ hboot 用 eMMC 的 power-on 写保护锁住固件分区，而这种保护按规�
 
 ## 快速开始
 
-下面的命令假设 `adb shell` 本身就是 root：要么是 userdebug / eng 固件，`adb root` 能生效；要么是已 root 的官方固件，每条 `adb shell ...` 改成 `adb shell 'su -c "..."'`。引号顺序不能反：重定向必须写在 su 里面，否则非 root 的 shell 会先执行它，直接 `Permission denied`。每个 `stool.sh` 命令和 `prepare.sh` 都会自己探测 root（Magisk 的 `su`、adb root 或 userdebug 固件）。详见[构建](#构建)和[命令和期望输出](#命令和期望输出)。
+下面的命令假设 `adb shell` 本身就是 root：要么是 userdebug / eng 固件，`adb root` 能生效；要么是已 root 的官方固件，每条 `adb shell ...` 改成 `adb shell 'su -c "..."'`。引号顺序不能反：重定向必须写在 su 里面，否则非 root 的 shell 会先执行它，直接 `Permission denied`。每个 `stool.sh` 命令和 `prepare.sh` 都会自己探测 root（Magisk 的 `su`、adb root 或 userdebug 固件）。`prepare.sh` 和 `build.sh` 详见[构建](#构建)，`stool.sh` 见[命令和期望输出](#命令和期望输出)。
 
 ```sh
 # 0. 查 Security 状态、modules、SELinux
@@ -44,8 +44,6 @@ scripts/stool.sh restore pg2fs HT495WM00193-20261104-045201.pg2fs.img
 ---
 
 ## 命令和期望输出
-
-`scripts/stool.sh` 是下面全部命令的入口。会写设备的命令（`set`、`lock`、`unlock`、`nowarn`、`splash`）在 dump 和写入之前先查 Security 状态，S-ON 直接拒绝，一个字节都不会写。`status`、`backup` 只读，`restore` 的分区由参数给出，`soff`、`son` 和 `set secure_flag 0` 本来就是改 Security 状态本身，这几条不预先要求 S-OFF；`set secure_flag 0` 仍会先探测写保护，真还有保护就拒绝。`write` 正好相反，它不查 Security 状态。能不能写取决于 eMMC 上还有没有写保护，和 S-ON/S-OFF 不是一回事，能写的有三种时候：旧 hboot 可能压根没设保护（`/dev/mmc_cmd wp` 看一眼就知道）、已经 S-OFF、`soff` 掉电之后到 `secure_flag` 写进去之前（那时仍然是 S-ON，保护已经没了）。按 Security 状态一刀切会把它们挡在门外。它也不要求 `targets.conf` 里有对应的一节——分区和偏移都是参数。写保护还在时它写不进去，回读不一致就是判据，不是偏移错了。
 
 ```sh
 scripts/stool.sh status                  # Security 状态 + 其他参数（Android 或 fastboot 都行）
