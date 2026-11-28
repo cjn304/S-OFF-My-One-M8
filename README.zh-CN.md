@@ -361,10 +361,10 @@ next:
 几处不能想当然的地方：
 
 - 配置不看 `arch/arm/configs/m8_defconfig`：HTC 一棵树出很多变体，设备自己的配置压在 kernel 镜像里（`CONFIG_IKCONFIG=y`，`CONFIG_IKCONFIG_PROC` 关着，所以手机上没有 `/proc/config.gz`）。第 2 步是从 `IKCFG_ST` 标记里把那团 gzip 解出来的。
-- 别用 RUU 里的 `boot_signed.img`：它前面多 256 字节签名头，boot header 会从错的偏移读。要的是分区 dump，`backup boot` 给的就是。
+- 别用 RUU 里的 `boot_signed.img`：它前面多 256 字节签名头，boot header 会从错的偏移读。要的是分区 dump。
 - 内核是 zImage 时，压缩体前面还有一段自解压 stub，gzip 不在偏移 0。`extract_config.py` 按魔数找，lz4、lzo、lzma 会明确报出来让你换工具。
 - `CONFIG_LOCALVERSION` 从 `uname -r` 推：`3.4.0-perf-gXXXXXXX` 的后半截填进去，同时关掉 `LOCALVERSION_AUTO`，否则打过补丁的树会被追加 `-dirty`。它不是加载条件（下面解释），只是让 `.ko` 里的串和手机一致、便于核对。
-- `addr.h` 放在这一步而不是编译前，是因为它描述的是手机正在跑的那个内核，换哪版树都从手机重读。树已经配好、只想刷新这几个数时，单独跑 `scripts/gen_addr.sh` 就够了——它就是这一步。`crc` 那行和五个地址一样随构建变，别照抄；要看文件本身 `cat kmod/addr.h`：五个地址都不能是 0，`Kernel:` 那行必须是手机**当前**跑的内核（`adb shell cat /proc/version`）。
+- 只想刷新 `addr.h` 里这几个数、树已经配好时，单独跑 `scripts/gen_addr.sh` 就够了——它就是第 3 步。`crc` 那行和五个地址一样随构建变，别照抄；要看文件本身 `cat kmod/addr.h`：五个地址都不能是 0，`Kernel:` 那行必须是手机**当前**跑的内核（`adb shell cat /proc/version`）。
 - 出现 `symbol '...' unavailable` 说明 `kptr_restrict` 没归零——脚本会先自己试两种写法（直接写、`su -c`），都不行才由 `gen_addr.sh` 报错。
 - 手机要在正常启动的状态下跑。boot 分区在上次开机之后被刷过的话，取到的配置和正在跑的符号不是同一个内核。
 
@@ -374,23 +374,23 @@ next:
 
 这是常态：HTC 每个固件版本对应一个源码包，`uname -r` 里那截 `gXXXXXXX` 就是源码包的 git 提交。能不能用**不看版本号**，看三件事：
 
-| 必须一致 | 由谁决定 | 不一致的后果 |
+| 项 | 由谁决定 | 对不上会怎样 |
 |---|---|---|
 | vermagic 标志位（`SMP preempt mod_unload modversions ARMv7`） | 树的 `.config` | `insmod` 直接拒 |
 | `struct device` / `sdhci_host` / `mmc_host` 的字段偏移 | 树的头文件 + `.config` | 装得进去，解引用错位 |
-| 五个地址 + `module_layout` crc | 手机的 `addr.h` | 与树无关，换哪版树都一样 |
+| 五个地址 + `module_layout` crc | 手机的 `addr.h` | 与树无关：每次运行都从手机重读 |
 
-第一行脚本已经变成一次编译前的比较：第 4 步从 `.config` 算出那串标志位，和手机上的原厂模块逐字对。对不上就停，不会让你等一次二十分钟的编译再发现 `insmod` 拒。理由是 `same_magic()` 只比这半截：模块带 `__versions` 时，第一个空格之前的 `UTS_RELEASE` 被跳过。
+vermagic 那行能提前判，是因为 `same_magic()` 只比这半截：模块带 `__versions` 时，第一个空格之前的 `UTS_RELEASE` 被跳过。所以第 4 步一次逐字比较就顶得上“编完再 `insmod` 看它拒”，省掉那二十分钟。
 
-第二行脚本只能给间接信号：第 5 步数出来的 `(NEW)` 个数。0 个说明两边符号表对得上，结构体多半没问题；刷出一大片就是树差得远。
+结构体偏移那行没有直接信号，只能看第 5 步数出来的 `(NEW)`：0 个说明两边符号表对得上，结构体多半没问题；刷出一大片就是树差得远。
 
-第三行每次重读，永远和当前内核一致——`addr.h` 在 `.gitignore` 里，本来就不该跨设备提交。`A_MODULE_LAYOUT_CRC` 读自原厂模块的 `__versions`（`scripts/get_module_layout_crc.py`），那是 genksyms 给 `module_layout` 算的 crc，猜不出来。
+`addr.h` 在 `.gitignore` 里，本来就不该跨设备提交。`A_MODULE_LAYOUT_CRC` 读自原厂模块的 `__versions`（`scripts/get_module_layout_crc.py`），那是 genksyms 给 `module_layout` 算的 crc，猜不出来。
 
-第二行的真正验收要编完才能做，见 [3. 编译](#3-编译) 末尾的诊断模块：只有 `name=8941_l20` 才算过。
+真正验收要编完才能做，见 [3. 编译](#3-编译) 末尾的诊断模块：只有 `name=8941_l20` 才算过——那也是断电前最后一次便宜的检查。
 
-失败就换树，不要凑合：树差得远时 `oldconfig` 给新符号塞默认值，编出来的结构体可能少字段，这种错 `insmod` 阶段看不出来，要到 `regulator_get` 或写 `ops` 时才崩。诊断模块是断电前最后一次便宜的检查。
+失败就换树，不要凑合：`oldconfig` 给新符号塞默认值，编出来的结构体可能少字段，这种错 `insmod` 阶段看不出来，要到 `regulator_get` 或写 `ops` 时才崩。
 
-第 6 步的 `UTS_RELEASE` 核对失败只告警，不影响加载（那半截被跳过），但说明 `CONFIG_LOCALVERSION` 没落进配置。
+第 6 步的 `UTS_RELEASE` 核对失败只告警，不影响加载，但说明 `CONFIG_LOCALVERSION` 没落进配置。
 
 ### 3. 编译
 

@@ -605,7 +605,7 @@ Things that are easy to get wrong:
   marker.
 - Do not use the RUU's `boot_signed.img`: it carries a 256-byte signature header
   in front, so the boot header is read from the wrong offset. A partition dump is
-  what you want, and `backup boot` is exactly that.
+  what you want.
 - In a zImage the compressed body is preceded by a self-decompressing stub, so
   gzip is not at offset 0. `extract_config.py` walks the magic instead, and names
   lz4/lzo/lzma when it finds one of those.
@@ -613,11 +613,9 @@ Things that are easy to get wrong:
   dash onwards goes in, and `LOCALVERSION_AUTO` is turned off - a patched tree would otherwise pick
   up a `-dirty` suffix. It is not a load condition (next subsection), only a way
   to make the string inside the `.ko` match the phone when you read it.
-- `addr.h` happens here rather than by hand before the build because it describes
-  the kernel the phone is running right now, so it is re-read from the device
-  whichever tree you use.  When the tree is already configured and you only want
-  the numbers refreshed, `scripts/gen_addr.sh` on its own is enough - it is
-  exactly this step.  The crc changes with the build
+- When the tree is already configured and you only want the numbers in `addr.h`
+  refreshed, `scripts/gen_addr.sh` on its own is enough - it is step 3.  The crc
+  changes with the build
   like the five addresses do, so do not copy it; to see the file itself,
   `cat kmod/addr.h`: all five addresses must be non-zero, and the `Kernel:` line
   must be the build the phone runs now (`adb shell cat /proc/version`).
@@ -636,44 +634,41 @@ MSYS2 apply the two patches from [Windows toolchain](#windows-toolchain) first:
 
 That is the normal case: HTC ships one source package per firmware, and the
 `gXXXXXXX` in the phone's kernel string is that package's git commit. Whether a
-tree can be used does **not** depend on the version string; three things have to
-line up:
+tree can be used does **not** depend on the version string; three things decide
+it:
 
-| must match | decided by | what happens otherwise |
+| item | decided by | what happens if it does not match |
 |---|---|---|
 | the vermagic flags (`SMP preempt mod_unload modversions ARMv7`) | the tree's `.config` | `insmod` refuses the module |
 | field offsets in `struct device` / `sdhci_host` / `mmc_host` | the tree's headers + `.config` | it loads, then reads the wrong bytes |
-| the five addresses and the `module_layout` crc | the phone's `addr.h` | nothing - they do not come from the tree |
+| the five addresses and the `module_layout` crc | the phone's `addr.h` | nothing - it is re-read from the phone every run |
 
-The first row is now a comparison that happens before you build: step 4 derives
-the flag string from `.config` and checks it against a stock module from the
-phone, character for character. If it does not match, the script stops instead of
-letting you wait twenty minutes to find out `insmod` refuses. The reason is that
-`same_magic()` compares only that half: when the module carries `__versions`,
-everything before the first space - `UTS_RELEASE` - is skipped.
+The vermagic row can be settled early because `same_magic()` compares only that
+half: when the module carries `__versions`, everything before the first space -
+`UTS_RELEASE` - is skipped.  So step 4's character-for-character comparison
+stands in for "build it, then watch `insmod` refuse", and saves the twenty
+minutes.
 
-The second row only gets an indirect signal: the `(NEW)` count from step 5. Zero
-means the two symbol tables agree, so the structs probably do too; a wall of them
-means the tree is far off.
+The struct-offset row has no direct signal, only the `(NEW)` count from step 5:
+zero means the two symbol tables agree, so the structs probably do too; a wall of
+them means the tree is far off.
 
-The third row is re-read every run, so it always describes the current kernel -
-`addr.h` is in `.gitignore` and should never travel between devices.
+`addr.h` is in `.gitignore` because it should never travel between devices.
 `A_MODULE_LAYOUT_CRC` comes out of `__versions` of a stock module
 (`scripts/get_module_layout_crc.py`): the crc genksyms computed for
 `module_layout` when that kernel was built, which cannot be guessed.
 
-The real acceptance test for the second row needs a built module; it is at the
-end of [3. Build](#3-build). Only `name=8941_l20` counts as a pass.
+The real acceptance test needs a built module; it is at the end of
+[3. Build](#3-build). Only `name=8941_l20` counts as a pass - and that is also the
+last cheap check before the power cycle.
 
-If it fails, change the tree - do not push it. A tree that is too far off gets
-defaults for the new symbols from `oldconfig`, and the structs it compiles can be
-missing fields. That failure is invisible at `insmod` and surfaces at
-`regulator_get` or when writing through `ops`. The diagnostic run is the last
-cheap check before the power cycle.
+If it fails, change the tree - do not push it. `oldconfig` fills the gaps with
+defaults, and the structs it compiles can be missing fields. That failure is
+invisible at `insmod` and surfaces at `regulator_get` or when writing through
+`ops`.
 
-Step 6 warns when `UTS_RELEASE` does not line up with `uname -r`. A mismatch does
-not stop the load (that half is skipped, as above), but it means
-`CONFIG_LOCALVERSION` never made it into the config.
+Step 6 warns when `UTS_RELEASE` does not line up with `uname -r`; that does not
+stop the load, but it means `CONFIG_LOCALVERSION` never made it into the config.
 
 ### 3. Build
 
